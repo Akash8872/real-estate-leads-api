@@ -1,0 +1,8 @@
+import {describe,it,expect} from 'vitest';
+import {createSchema,normalizePhone,patchSchema,querySchema} from '../lib/rules';
+import {authorized,handle} from '../lib/http';
+import {vi} from 'vitest';
+const lead={name:'Test Agent',phone:'4165550123',source:'website'};
+describe('validation',()=>{it('normalizes Canadian phone variants',()=>{for(const p of ['4165550123','(416) 555-0123','+1 416 555 0123'])expect(normalizePhone(p)).toBe('+14165550123')});it('rejects US and malformed numbers',()=>{expect(normalizePhone('+12125550123')).toBeNull();expect(normalizePhone('123')).toBeNull()});it('accepts valid lead',()=>expect(createSchema.parse(lead).phone).toBe('+14165550123'));it('rejects invalid fields',()=>{for(const fields of [{email:'bad'},{budget:-1},{source:'other'},{status:'qualified'},{name:' '}])expect(createSchema.safeParse({...lead,...fields}).success).toBe(false)});it('validates patch',()=>{expect(patchSchema.safeParse({}).success).toBe(false);expect(patchSchema.safeParse({note:'Called'}).success).toBe(true);expect(patchSchema.safeParse({status:'invalid'}).success).toBe(false)});it('limits pagination',()=>{expect(querySchema.parse({}).limit).toBe(20);expect(querySchema.safeParse({limit:'101'}).success).toBe(false);expect(querySchema.safeParse({page:'0'}).success).toBe(false)});});
+it('checks API key',()=>{expect(authorized('abc','abc')).toBe(true);expect(authorized('bad','abc')).toBe(false);expect(authorized(null,'abc')).toBe(false)});
+it('rejects unauthorized before database access',async()=>{vi.stubEnv('LEADS_API_KEY','test-key');try{const fn=vi.fn(async()=>new Response());const res=await handle(new Request('http://localhost/api/leads'),fn);expect(res.status).toBe(401);expect(fn).not.toHaveBeenCalled()}finally{vi.unstubAllEnvs()}});
