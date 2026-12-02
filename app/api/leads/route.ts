@@ -1,0 +1,5 @@
+import {body,db,dbError,handle,json} from '../../../lib/http';
+import {createSchema,querySchema} from '../../../lib/rules';
+export const dynamic='force-dynamic';
+export async function POST(req:Request){return handle(req,async()=>{const {notes,...lead}=createSchema.parse(await body(req));const {data,error}=await db().from('leads').insert({...lead,notes:notes?[{text:notes,created_at:new Date().toISOString()}]:[]}).select().single();if(error)dbError(error);return json({success:true,data},201);});}
+export async function GET(req:Request){return handle(req,async()=>{const {page,limit,status,source}=querySchema.parse(Object.fromEntries(new URL(req.url).searchParams));let q=db().from('leads').select('*',{count:'exact'});if(status)q=q.eq('status',status);if(source)q=q.eq('source',source);const {data,error,count}=await q.order('created_at',{ascending:false}).order('id',{ascending:false}).range((page-1)*limit,page*limit-1);if(error)dbError(error);return json({success:true,data,pagination:{page,limit,total:count,totalPages:Math.ceil((count??0)/limit)}});});}
