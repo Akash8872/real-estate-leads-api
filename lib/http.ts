@@ -1,0 +1,10 @@
+import { timingSafeEqual, createHash } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
+import { ZodError } from 'zod';
+export class ApiError extends Error {constructor(public status:number,public code:string,message:string){super(message)}}
+export function authorized(value:string|null,secret:string|undefined){if(!secret||!value)return false;const hash=(s:string)=>createHash('sha256').update(s).digest();return timingSafeEqual(hash(value),hash(secret));}
+export function db(){const url=process.env.SUPABASE_URL,key=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!url||!key)throw new Error('Missing database configuration');return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});}
+export function json(data:unknown,status=200){return Response.json(data,{status,headers:{'Cache-Control':'no-store'}})}
+export async function body(req:Request){try{return await req.json()}catch{throw new ApiError(400,'INVALID_JSON','Invalid JSON body')}}
+export function dbError(e:{code?:string}){if(e.code==='23505')throw new ApiError(409,'DUPLICATE_LEAD','A lead with this phone already exists');if(e.code==='P0002')throw new ApiError(404,'NOT_FOUND','Lead not found');if(e.code==='P0001')throw new ApiError(409,'INVALID_TRANSITION','Status transition is not allowed');throw e;}
+export async function handle(req:Request,fn:()=>Promise<Response>){try{if(!process.env.LEADS_API_KEY)throw new Error('Missing API key configuration');if(!authorized(req.headers.get('x-api-key'),process.env.LEADS_API_KEY))throw new ApiError(401,'UNAUTHORIZED','Valid API key required');return await fn();}catch(e){if(e instanceof ApiError)return json({success:false,error:{code:e.code,message:e.message}},e.status);if(e instanceof ZodError)return json({success:false,error:{code:'VALIDATION_ERROR',message:'Invalid input',details:e.issues.map(i=>({path:i.path,message:i.message}))}},400);console.error('Request failed',e instanceof Error?e.name:'Database error');return json({success:false,error:{code:'INTERNAL_ERROR',message:'Unexpected server error'}},500);}}
